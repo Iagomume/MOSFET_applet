@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador MOSFET Avançat - Físicament Exacte</title>
+    <style>
+        :root {
+            --bg-color: #0f172a; --panel-bg: #1e293b; --text-main: #f8fafc;
+            --accent: #38bdf8;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background-color: var(--bg-color); color: var(--text-main);
+            margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center;
+        }
+
+        h1 { margin-top: 0; color: var(--accent); text-align: center; font-size: 1.5rem; }
+
+        .layout-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+            max-width: 1200px; width: 100%;
+        }
+
+        .panel {
+            background: var(--panel-bg); padding: 15px; border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5); display: flex; flex-direction: column; align-items: center;
+        }
+
+        h2 { font-size: 1.1rem; margin-top: 0; color: #e2e8f0; text-transform: uppercase; letter-spacing: 1px; }
+
+        canvas {
+            background: #0b1120; border-radius: 8px; border: 1px solid #334155;
+            width: 100%; max-width: 550px;
+        }
+
+        .state-window {
+            grid-column: span 2; padding: 15px; border-radius: 8px;
+            text-align: center; font-weight: bold; transition: all 0.2s ease; border: 1px solid transparent;
+            display: flex; flex-direction: column; justify-content: center;
+            min-height: 80px;
+        }
+        .state-desc { font-size: 0.95rem; font-weight: normal; margin-top: 8px; color: #cbd5e1; }
+
+        .controls-container {
+            grid-column: span 2; 
+            display: grid; 
+            grid-template-columns: repeat(3, 1fr); 
+            gap: 25px 20px;
+            background: var(--panel-bg); 
+            padding: 25px; 
+            border-radius: 12px;
+        }
+
+        .slider-group { display: flex; flex-direction: column; align-items: center; width: 100%; }
+        .slider-group label { font-size: 0.95rem; color: var(--accent); margin-bottom: 8px; font-weight: bold; text-align: center; }
+        .slider-group span { font-family: monospace; font-size: 1.05rem; margin-top: 8px; color: #fff; background: #334155; padding: 4px 12px; border-radius: 4px; }
+        input[type=range] { width: 100%; cursor: pointer; }
+
+        @media (max-width: 900px) {
+            .layout-grid { grid-template-columns: 1fr; }
+            .state-window, .panel[style] { grid-column: span 1 !important; }
+            .controls-container { grid-template-columns: 1fr; grid-column: span 1; }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Física de Semiconductors: MOSFET Avançat</h1>
+
+    <div class="layout-grid">
+        <div id="stateWindow" class="state-window">
+            <div id="stateTitle" style="font-size: 1.3rem;">ESTAT</div>
+            <div id="stateDesc" class="state-desc">...</div>
+        </div>
+
+        <div class="panel">
+            <h2>Esquema Transversal MOSFET</h2>
+            <canvas id="mosfetCanvas" width="550" height="350"></canvas>
+        </div>
+
+        <div class="panel">
+            <h2>Diagrama de Bandes MOS</h2>
+            <canvas id="bandCanvas" width="550" height="350"></canvas>
+        </div>
+
+        <!-- CONTROLS -->
+        <div class="controls-container">
+            <div class="slider-group">
+                <label for="sliderVg">V_G (Porta) [V]</label>
+                <input type="range" id="sliderVg" min="-2" max="10" step="0.01" value="0" list="vg-snap">
+                <datalist id="vg-snap"><option id="snapPointVg" value="1.0"></option></datalist>
+                <span id="valVg">0.00 V</span>
+            </div>
+            
+            <div class="slider-group">
+                <label for="sliderVd">V_D (Drenador) [V]</label>
+                <input type="range" id="sliderVd" min="0" max="10" step="0.01" value="0" list="vd-snap">
+                <datalist id="vd-snap"><option id="snapPointVd" value="0"></option></datalist>
+                <span id="valVd">0.00 V</span>
+            </div>
+
+            <div class="slider-group">
+                <label for="sliderVfb">V_FB (Fermi Metall) [V]</label>
+                <input type="range" id="sliderVfb" min="-2" max="10" step="0.01" value="1.0">
+                <span id="valVfb">+1.00 V</span>
+            </div>
+
+            <div class="slider-group">
+                <label for="sliderVt">V_T (Llindar) [V]</label>
+                <input type="range" id="sliderVt" min="0.5" max="10" step="0.01" value="1.5">
+                <span id="valVt">1.50 V</span>
+            </div>
+            
+            <div class="slider-group">
+                <label for="sliderNa">N_A (Acceptadors) [cm⁻³]</label>
+                <input type="range" id="sliderNa" min="13" max="18" step="0.1" value="15">
+                <span id="valNa">1.0e15</span>
+            </div>
+            
+            <div class="slider-group">
+                <label for="sliderNi">n_i (Intrínseca) [cm⁻³]</label>
+                <input type="range" id="sliderNi" min="8" max="12" step="0.1" value="10">
+                <span id="valNi">1.0e10</span>
+            </div>
+        </div>
+
+        <!-- GRÀFIC C-V -->
+        <div class="panel" style="grid-column: span 2;">
+            <h2>Corba C-V (Capacitat - Voltatge) del MOS</h2>
+            <canvas id="cvCanvas" width="800" height="280" style="max-width: 800px; width: 100%;"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const ctxM = document.getElementById('mosfetCanvas').getContext('2d');
+        const ctxB = document.getElementById('bandCanvas').getContext('2d');
+        const sVg = document.getElementById('sliderVg'), vVg = document.getElementById('valVg');
+        const sVfb = document.getElementById('sliderVfb'), vVfb = document.getElementById('valVfb');
+        const sVd = document.getElementById('sliderVd'), vVd = document.getElementById('valVd');
+        const sVt = document.getElementById('sliderVt'), vVt = document.getElementById('valVt');
+        const sNa = document.getElementById('sliderNa'), vNa = document.getElementById('valNa');
+        const sNi = document.getElementById('sliderNi'), vNi = document.getElementById('valNi');
+        
+        const snapPointVg = document.getElementById('snapPointVg');
+        const snapPointVd = document.getElementById('snapPointVd');
+
+        let Vg = 0, Vfb = 1.0, Vd = 0, Vt = 1.5;
+
+        // Variables Físiques Dinàmiques
+        let PHI_F = 40;          
+        let PSI_S_MAX = 80; 
+        let W_scale = 1.0; 
+        let c_min_dynamic = 0.35; 
+        
+        const E_G = 120;           
+        const K_n = 2.5; 
+        const lambda = 0.05; 
+
+        function update(e) {
+            let expNa = parseFloat(sNa.value);
+            let expNi = parseFloat(sNi.value);
+            
+            vNa.innerText = Math.pow(10, expNa).toExponential(1).replace('e+', 'e');
+            vNi.innerText = Math.pow(10, expNi).toExponential(1).replace('e+', 'e');
+            
+            let ratio = Math.max(expNa - expNi, 0.5);
+            PHI_F = 8 * ratio; 
+            PSI_S_MAX = 2 * PHI_F;
+            
+            W_scale = Math.pow(10, (15 - expNa) / 3.5); 
+            c_min_dynamic = Math.max(0.05, Math.min(0.85, 0.35 / W_scale)); 
+
+            Vfb = parseFloat(sVfb.value);
+            Vt = parseFloat(sVt.value);
+            
+            let isVgActive = e && e.target === sVg;
+            let isVdActive = e && e.target === sVd;
+            
+            let rawVg = parseFloat(sVg.value);
+            if (isVgActive && Math.abs(rawVg - Vfb) <= 0.15) { 
+                rawVg = Vfb;
+                sVg.value = rawVg; 
+            }
+            Vg = parseFloat(sVg.value);
+
+            let rawVd = parseFloat(sVd.value);
+            let vov = Vg - Vt; 
+            
+            if (isVdActive && vov >= 0 && Math.abs(rawVd - vov) <= 0.15) { 
+                rawVd = vov;
+                sVd.value = rawVd;
+            }
+            Vd = parseFloat(sVd.value);
+            
+            snapPointVg.value = Vfb;
+            
+            updatePhysics();
+
+            vVg.innerText = (Vg > 0 ? "+" : "") + Vg.toFixed(2) + " V";
+            vVfb.innerText = (Vfb > 0 ? "+" : "") + Vfb.toFixed(2) + " V";
+            vVd.innerText = Vd.toFixed(2) + " V";
+            vVt.innerText = Vt.toFixed(2) + " V";
+        }
+
+        function updatePhysics() {
+            let vov = Vg - Vt; 
+            
+            if (vov >= 0) snapPointVd.value = vov.toFixed(2);
+            else snapPointVd.value = ""; 
+
+            let psi_s_px = 0;
+            if (Vg < Vfb) {
+                psi_s_px = (Vg - Vfb) * 20; 
+            } else if (Math.abs(Vg - Vfb) < 0.01) {
+                psi_s_px = 0;
+            } else if (Vg <= Vt) {
+                let range = Vt - Vfb;
+                if (range < 0.1) range = 0.1;
+                let progress = (Vg - Vfb) / range;
+                psi_s_px = PSI_S_MAX * Math.pow(progress, 1.5); 
+            } else {
+                psi_s_px = PSI_S_MAX + Math.log10(1 + (Vg - Vt)) * 5; 
+            }
+
+            const ui = document.getElementById('stateWindow');
+            const tit = document.getElementById('stateTitle');
+            const des = document.getElementById('stateDesc');
+
+            if (Math.abs(Vg - Vfb) < 0.01) {
+                ui.style.borderColor = '#94a3b8'; ui.style.backgroundColor = 'rgba(148, 163, 184, 0.15)'; ui.style.color = '#f1f5f9';
+                tit.innerText = "BANDES PLANES (Flat Band)";
+                des.innerText = `V_G = V_FB. Sistema en equilibri termoelèctric. No hi ha càrrega induïda.`;
+            } else if (Vg < Vfb) {
+                ui.style.borderColor = '#ec4899'; ui.style.backgroundColor = 'rgba(236, 72, 153, 0.1)'; ui.style.color = '#fbcfe8';
+                tit.innerText = "ACUMULACIÓ";
+                des.innerText = `V_G < V_FB (\u03C8_s < 0). Les bandes pugen atraient forats a la superfície.`;
+            } else if (psi_s_px < PHI_F) {
+                ui.style.borderColor = '#64748b'; ui.style.backgroundColor = 'rgba(100, 116, 139, 0.2)'; ui.style.color = '#cbd5e1';
+                tit.innerText = "DEPLEXIÓ (Tall)";
+                des.innerText = `\u03C8_s < \u03A6_F. Transistor apagat. Zona de càrrega espacial en formació.`;
+            } else if (psi_s_px >= PHI_F && Vg < Vt) {
+                ui.style.borderColor = '#8b5cf6'; ui.style.backgroundColor = 'rgba(139, 92, 246, 0.2)'; ui.style.color = '#ddd6fe';
+                tit.innerText = "INVERSIÓ FEBLE (Subllindar)";
+                des.innerText = `E_i creua E_F. Conducció molt baixa (Corrent subllindar).`;
+            } else {
+                if (Vd === 0) {
+                    ui.style.borderColor = '#38bdf8'; ui.style.backgroundColor = 'rgba(56, 189, 248, 0.15)'; ui.style.color = '#bae6fd';
+                    tit.innerText = "INVERSIÓ FORTA (Equilibri)";
+                    des.innerText = `Canal format (\u03C8_s \u2248 2\u03A6_F), però sense camp lateral els electrons no es desplacen.`;
+                } else if (Vd < vov - 0.01) {
+                    ui.style.borderColor = '#22c55e'; ui.style.backgroundColor = 'rgba(34, 197, 94, 0.15)'; ui.style.color = '#bbf7d0';
+                    tit.innerText = "MOSFET: REGIÓ LINEAL";
+                    des.innerText = `V_D < V_G - V_T. El canal actua com una resistència controlada per voltatge.`;
+                } else if (Math.abs(Vd - vov) <= 0.01) {
+                    ui.style.borderColor = '#f59e0b'; ui.style.backgroundColor = 'rgba(245, 158, 11, 0.15)'; ui.style.color = '#fde68a';
+                    tit.innerText = "MOSFET: SATURACIÓ (Punt d'Estrangulament)";
+                    des.innerText = `V_D = V_G - V_T (${vov.toFixed(2)}V). El canal acaba d'assolir el pinch-off al drenador.`;
+                } else {
+                    ui.style.borderColor = '#ef4444'; ui.style.backgroundColor = 'rgba(239, 68, 68, 0.15)'; ui.style.color = '#fca5a5';
+                    tit.innerText = "MOSFET: SATURACIÓ PROFUNDA (Pinch-off)";
+                    des.innerText = `V_D > V_G - V_T. Modulació de longitud del canal (els electrons salten la deplexió).`;
+                }
+            }
+
+            drawBands(psi_s_px);
+            
+            // Fals Id per pintar la fletxa
+            let dummyId = 0;
+            if(vov >= 0 && Vd > 0) dummyId = 1;
+            
+            drawMosfet(psi_s_px, vov, dummyId);
+            drawCV(); 
+        }
+
+        function getCV(test_Vg) {
+            let c_lf = 1.0, c_hf = 1.0;
+
+            if (test_Vg < Vfb) { 
+                c_lf = 1.0; c_hf = 1.0;
+            } else if (test_Vg <= Vt) { 
+                let range = Vt - Vfb;
+                if (range < 0.1) range = 0.1;
+                let progress = (test_Vg - Vfb) / range;
+                let val = 1.0 - (1.0 - c_min_dynamic) * Math.sin(progress * Math.PI / 2);
+                c_lf = val; c_hf = val;
+            } else { 
+                c_hf = c_min_dynamic; 
+                let over = test_Vg - Vt;
+                c_lf = Math.min(1.0, c_min_dynamic + over * 1.5); 
+            }
+            return { lf: c_lf, hf: c_hf };
+        }
+
+        function drawCV() {
+            const ctxC = document.getElementById('cvCanvas').getContext('2d');
+            ctxC.clearRect(0, 0, 800, 280);
+            
+            const padX = 60, padY = 40;
+            const w = 800 - padX * 2, h = 280 - padY * 2;
+            
+            const vMin = -1.0;
+            const vMax = 5.0;
+            const vRange = vMax - vMin;
+            
+            let xFb = padX + ((Vfb - vMin) / vRange) * w;
+            let xVt = padX + ((Vt - vMin) / vRange) * w;
+            
+            let drawFb = Math.max(padX, Math.min(xFb, padX+w));
+            let drawVt = Math.max(padX, Math.min(xVt, padX+w));
+            
+            let fillStart = Math.min(drawFb, drawVt);
+            let fillEnd = Math.max(drawFb, drawVt);
+
+            ctxC.fillStyle = 'rgba(236, 72, 153, 0.05)'; ctxC.fillRect(padX, padY, fillStart - padX, h);
+            ctxC.fillStyle = 'rgba(100, 116, 139, 0.1)'; ctxC.fillRect(fillStart, padY, fillEnd - fillStart, h);
+            ctxC.fillStyle = 'rgba(56, 189, 248, 0.05)'; ctxC.fillRect(fillEnd, padY, (padX + w) - fillEnd, h);
+            
+            ctxC.fillStyle = '#cbd5e1'; ctxC.font = '12px sans-serif';
+            if(fillStart > padX + 30) ctxC.fillText('Acumulació', padX + 10, padY + 20);
+            if(fillEnd > fillStart + 30) ctxC.fillText('Deplexió', fillStart + 10, padY + 20);
+            if((padX + w) > fillEnd + 30) ctxC.fillText('Inversió', fillEnd + 10, padY + 20);
+
+            ctxC.strokeStyle = '#64748b'; ctxC.lineWidth = 1;
+            let x0 = padX + ((0 - vMin) / vRange) * w; 
+            x0 = Math.max(padX, Math.min(x0, padX+w)); 
+            ctxC.beginPath(); ctxC.moveTo(x0, 280 - padY + 5); ctxC.lineTo(x0, padY); ctxC.stroke();
+            ctxC.beginPath(); ctxC.moveTo(padX - 5, 280 - padY); ctxC.lineTo(800 - padX, 280 - padY); ctxC.stroke();
+            
+            ctxC.beginPath(); ctxC.strokeStyle = '#f43f5e'; ctxC.lineWidth = 2; ctxC.setLineDash([6, 4]);
+            for(let vx = vMin; vx <= vMax; vx += 0.05) {
+                let cv = getCV(vx);
+                let px = padX + ((vx - vMin) / vRange) * w;
+                let py = (280 - padY) - (cv.hf / 1.2) * h;
+                if(vx === vMin) ctxC.moveTo(px, py); else ctxC.lineTo(px, py);
+            }
+            ctxC.stroke(); ctxC.setLineDash([]);
+            
+            ctxC.beginPath(); ctxC.strokeStyle = '#38bdf8'; ctxC.lineWidth = 3;
+            for(let vx = vMin; vx <= vMax; vx += 0.05) {
+                let cv = getCV(vx);
+                let px = padX + ((vx - vMin) / vRange) * w;
+                let py = (280 - padY) - (cv.lf / 1.2) * h;
+                if(vx === vMin) ctxC.moveTo(px, py); else ctxC.lineTo(px, py);
+            }
+            ctxC.stroke();
+
+            let clampVg = Math.max(vMin, Math.min(Vg, vMax));
+            let curr = getCV(clampVg); 
+            let px = padX + ((clampVg - vMin) / vRange) * w;
+            let py = (280 - padY) - (curr.lf / 1.2) * h; 
+            
+            ctxC.beginPath(); ctxC.arc(px, py, 7, 0, 2*Math.PI); 
+            ctxC.fillStyle = '#eab308'; ctxC.fill();
+            ctxC.strokeStyle = '#fff'; ctxC.lineWidth = 2; ctxC.stroke();
+            
+            ctxC.fillStyle = '#fff'; ctxC.font = '14px sans-serif';
+            ctxC.fillText('V_G (V)', 800 - padX - 30, 280 - padY + 25);
+            ctxC.fillText('C / C_ox', padX - 50, padY - 10);
+            ctxC.fillText('0', x0 - 15, 280 - padY + 20);
+            
+            ctxC.font = '13px sans-serif';
+            ctxC.fillStyle = '#38bdf8'; ctxC.fillText('\u25A0 Baixa Freqüència (LF)', padX + 20, 30);
+            ctxC.fillStyle = '#f43f5e'; ctxC.fillText('\u25A0 Alta Freqüència (HF)', padX + 190, 30);
+
+            ctxC.fillStyle = 'rgba(15, 23, 42, 0.8)';
+            ctxC.beginPath();
+            ctxC.roundRect(800 - padX - 160, padY, 150, 75, 8);
+            ctxC.fill();
+            ctxC.strokeStyle = '#334155'; ctxC.stroke();
+
+            let actualCv = getCV(Vg);
+            let c_tot = actualCv.lf; 
+            let c_sem = c_tot >= 0.99 ? "∞" : (c_tot / (1 - c_tot)).toFixed(2) + " C_ox";
+
+            ctxC.fillStyle = '#e2e8f0'; ctxC.font = 'bold 12px monospace';
+            ctxC.fillText(`C_tot = ${c_tot.toFixed(2)} C_ox`, 800 - padX - 150, padY + 20);
+            ctxC.fillStyle = '#94a3b8'; ctxC.font = '12px monospace';
+            ctxC.fillText(`C_ox  = 1.00 C_ox`, 800 - padX - 150, padY + 42);
+            ctxC.fillText(`C_sem = ${c_sem}`, 800 - padX - 150, padY + 62);
+        }
+
+        function drawBands(psi_s_px) {
+            ctxB.clearRect(0, 0, 550, 350);
+            
+            const wM = 120, wOx = 90, wSemi = 340;
+            const yEfs = 180;                         
+            const yEi_bulk = yEfs - PHI_F;            
+            const yEc_bulk = yEi_bulk - (E_G / 2);    
+            const yEv_bulk = yEi_bulk + (E_G / 2);    
+            const yEfm = yEfs + ((Vg - Vfb) * 25); 
+
+            ctxB.fillStyle = 'rgba(234, 179, 8, 0.08)'; ctxB.fillRect(0, 0, wM, 350);
+            ctxB.fillStyle = 'rgba(203, 213, 225, 0.15)'; ctxB.fillRect(wM, 0, wOx, 350);
+            ctxB.fillStyle = 'rgba(236, 72, 153, 0.05)'; ctxB.fillRect(wM+wOx, 0, wSemi, 350);
+            
+            ctxB.fillStyle = '#94a3b8'; ctxB.font = '13px sans-serif';
+            ctxB.fillText('Metall (G)', 30, 25);
+            ctxB.fillText('Òxid', wM + 25, 25);
+            ctxB.fillText('Semiconductor Tipus P', wM + wOx + 60, 25);
+
+            function drawLine(x1,y1,x2,y2,col,dash=[]){
+                ctxB.beginPath(); ctxB.strokeStyle=col; ctxB.lineWidth=2; ctxB.setLineDash(dash);
+                ctxB.moveTo(x1,y1); ctxB.lineTo(x2,y2); ctxB.stroke(); ctxB.setLineDash([]);
+            }
+
+            function drawBand(yBulk, col, isEi=false) {
+                const ySurf = yBulk + psi_s_px;
+                ctxB.beginPath(); ctxB.strokeStyle = col; ctxB.lineWidth = 3;
+                if(isEi) ctxB.setLineDash([4, 4]);
+                ctxB.moveTo(wM+wOx, ySurf);
+                ctxB.quadraticCurveTo(wM+wOx + 100, yBulk, 550, yBulk);
+                ctxB.stroke(); ctxB.setLineDash([]);
+                return ySurf;
+            }
+
+            drawLine(0, yEfm, wM, yEfm, '#eab308', [5,5]); 
+            drawLine(wM+wOx, yEfs, 550, yEfs, '#10b981', [5,5]); 
+
+            const yEc_surf = drawBand(yEc_bulk, '#38bdf8');
+            const yEi_surf = drawBand(yEi_bulk, '#94a3b8', true);
+            const yEv_surf = drawBand(yEv_bulk, '#ec4899');
+
+            const dPhi_M = 140; 
+            drawLine(wM, yEfm - dPhi_M, wM+wOx, yEc_surf - dPhi_M, '#cbd5e1');
+            drawLine(wM, yEfm + dPhi_M, wM+wOx, yEv_surf + dPhi_M, '#cbd5e1');
+
+            ctxB.font = '14px monospace';
+            ctxB.fillStyle='#eab308'; ctxB.fillText('E_Fm', 10, yEfm - 8);
+            
+            ctxB.fillStyle='#38bdf8'; ctxB.fillText('E_c', 510, yEc_bulk - 8);
+            ctxB.fillStyle='#94a3b8'; ctxB.fillText('E_i', 510, yEi_bulk - 8);
+            ctxB.fillStyle='#10b981'; ctxB.fillText('E_Fs', 510, yEfs - 8); 
+            ctxB.fillStyle='#ec4899'; ctxB.fillText('E_v', 510, yEv_bulk + 18); 
+
+            if (psi_s_px >= PHI_F) {
+                for(let t=0; t<=1; t+=0.02) {
+                    const bx = (wM+wOx)*(1-t)*(1-t) + 2*(wM+wOx+100)*t*(1-t) + 550*t*t;
+                    const by = yEi_surf*(1-t)*(1-t) + 2*yEi_bulk*t*(1-t) + yEi_bulk*t*t;
+                    
+                    if (Math.abs(by - yEfs) < 2) {
+                        ctxB.beginPath(); ctxB.arc(bx, by, 4, 0, Math.PI*2); 
+                        ctxB.fillStyle='#ef4444'; ctxB.fill();
+                        ctxB.fillStyle = '#fff'; ctxB.font = '11px sans-serif';
+                        ctxB.fillText('Creuament Inversió', bx - 30, by + 15);
+                        break;
+                    }
+                }
+            }
+        }
+
+        function drawMosfet(psi_s_px, vov, Id) {
+            ctxM.clearRect(0, 0, 550, 350);
+            
+            const x = 70, y = 140, w = 410, h = 170;
+            const xS = x + 20, wS = 70; 
+            const xD = x + 320, wD = 70; 
+            const xCh = xS + wS; 
+            const wCh = xD - xCh; 
+
+            ctxM.fillStyle = '#1e1b4b'; 
+            ctxM.fillRect(x, y, w, h);
+            ctxM.fillStyle = '#6d28d9'; ctxM.font = '14px sans-serif'; 
+            ctxM.fillText('Substrat P', x + 170, y + 150);
+
+            if (Vg > Vfb) {
+                let depW_S = Math.min(Math.sqrt(Math.max(0, psi_s_px)) * 3.5 * W_scale, 60);
+                let depW_D = Math.min(Math.sqrt(Math.max(0, psi_s_px + Vd * 30)) * 3.5 * W_scale, 100); 
+
+                ctxM.fillStyle = 'rgba(100, 116, 139, 0.6)';
+                ctxM.beginPath();
+                ctxM.moveTo(x + 10, y);
+                ctxM.lineTo(x + 10, y + depW_S + 10);
+                ctxM.lineTo(xS + wS + 10, y + depW_S + 10);
+                
+                ctxM.bezierCurveTo(xCh + wCh/3, y + depW_S + 10, 
+                                   xD - wCh/3, y + depW_D + 10, 
+                                   xD - 10, y + depW_D + 10);
+                                   
+                ctxM.lineTo(x + 390, y + depW_D + 10);
+                ctxM.lineTo(x + 390, y);
+                ctxM.fill();
+            }
+
+            ctxM.fillStyle = '#0284c7';
+            ctxM.fillRect(xS, y, wS, 50); 
+            ctxM.fillRect(xD, y, wD, 50); 
+            ctxM.fillStyle = '#fff'; ctxM.font = '12px sans-serif';
+            ctxM.fillText('N+', xS + 25, y + 30); 
+            ctxM.fillText('N+', xD + 25, y + 30);
+
+            if (Vg < Vfb) {
+                ctxM.fillStyle = '#ec4899';
+                ctxM.fillRect(xCh, y, wCh, (Vfb - Vg)*2);
+            } else if (psi_s_px >= PHI_F && vov < 0) {
+                ctxM.strokeStyle = '#8b5cf6'; ctxM.lineWidth = 2; ctxM.setLineDash([4,4]);
+                ctxM.beginPath(); ctxM.moveTo(xCh, y+1); ctxM.lineTo(xCh + wCh, y+1); ctxM.stroke();
+                ctxM.setLineDash([]);
+            } else if (vov >= 0) {
+                const thickLeft = 4 + (vov * 4); 
+                let thickRight = thickLeft; 
+                let drawWCh = wCh; 
+
+                if (Vd > 0) {
+                    if (Vd < vov) {
+                        thickRight = thickLeft * (1 - (Vd / vov));
+                    } else {
+                        thickRight = 0;
+                        drawWCh = Math.max(0, wCh - ((Vd - vov) * 20)); 
+                    }
+                }
+
+                ctxM.fillStyle = '#38bdf8';
+                ctxM.beginPath();
+                ctxM.moveTo(xCh, y);
+                ctxM.lineTo(xCh + drawWCh, y);
+                ctxM.lineTo(xCh + drawWCh, y + thickRight); 
+                ctxM.lineTo(xCh, y + thickLeft);        
+                ctxM.fill();
+            }
+
+            ctxM.fillStyle = '#94a3b8'; ctxM.fillRect(xCh, y - 15, wCh, 15); 
+            ctxM.fillStyle = '#eab308'; ctxM.fillRect(xCh, y - 35, wCh, 20); 
+            ctxM.fillStyle = '#000'; ctxM.font = '12px sans-serif'; 
+            ctxM.fillText('Porta (Gate)', xCh + (wCh/2) - 30, y - 21);
+
+            ctxM.strokeStyle = '#fff'; ctxM.lineWidth = 2;
+            ctxM.beginPath(); 
+            ctxM.moveTo(xS + 35, y); ctxM.lineTo(xS + 35, y - 40); 
+            ctxM.moveTo(xCh + (wCh/2), y - 35); ctxM.lineTo(xCh + (wCh/2), y - 60); 
+            ctxM.moveTo(xD + 35, y); ctxM.lineTo(xD + 35, y - 40); 
+            ctxM.stroke();
+
+            if (Id > 0) {
+                ctxM.strokeStyle = '#38bdf8'; 
+                ctxM.fillStyle = '#38bdf8';
+                ctxM.lineWidth = 3;
+                
+                const arrY = y + 80; 
+                const arrXStart = xD - 10; 
+                const arrXEnd = xS + wS + 30; 
+                
+                ctxM.beginPath();
+                ctxM.moveTo(arrXStart, arrY);
+                ctxM.lineTo(arrXEnd, arrY);
+                ctxM.stroke();
+                
+                ctxM.beginPath();
+                ctxM.moveTo(arrXEnd - 5, arrY);
+                ctxM.lineTo(arrXEnd + 15, arrY - 8);
+                ctxM.lineTo(arrXEnd + 15, arrY + 8);
+                ctxM.fill();
+                
+                ctxM.font = '14px sans-serif';
+                ctxM.fillText("Flux d'I_D", (arrXStart + arrXEnd)/2 - 35, arrY - 10);
+            }
+
+            ctxM.fillStyle = '#fff'; ctxM.font = '14px monospace';
+            ctxM.fillText('S=0V', xS + 15, y - 45);
+            ctxM.fillText('G=' + Vg.toFixed(2) + 'V', xCh + (wCh/2) - 30, y - 65);
+            ctxM.fillText('D=' + Vd.toFixed(2) + 'V', xD + 15, y - 45);
+        }
+
+        sVg.addEventListener('input', update);
+        sVfb.addEventListener('input', update);
+        sVd.addEventListener('input', update);
+        sVt.addEventListener('input', update);
+        sNa.addEventListener('input', update);
+        sNi.addEventListener('input', update);
+        
+        update(); 
+    </script>
+</body>
+</html>
